@@ -15,8 +15,11 @@ library(sodium)
 library(stringr)
 library(purrr)
 library(fs)
-library(glue)
 library(plotly)
+
+# Keep scientific calculations separate from the UI so methods can be tested and reviewed.
+source(file.path("R", "analysis_core.R"))
+`%||%` <- function(x, y) if (is.null(x)) y else x
 
 # User database file path
 USER_DB_PATH <- "user_db.rds"
@@ -42,20 +45,35 @@ ui <- dashboardPage(
       sidebarMenu(
         id = "sidebar",
         menuItem("Dashboard", tabName = "dashboard", icon = icon("dashboard")),
-        menuItem("Data Upload", tabName = "upload", icon = icon("upload")),
-        menuItem("Analysis Type", tabName = "analysis_type", icon = icon("flask")),
-        menuItem("Plate Processing", tabName = "process", icon = icon("cogs")),
-        menuItem("Results", tabName = "results", icon = icon("table")),
-        menuItem("Kill Rate Analysis", tabName = "killrate", icon = icon("percentage")),
-        menuItem("Cytokine Profile", tabName = "cytokine", icon = icon("chart-line")),
-        menuItem("Annotations", tabName = "annotations", icon = icon("sticky-note")),
-        menuItem("File Operations", tabName = "file_ops", icon = icon("file-import")),
-        menuItem("File Export", tabName = "export", icon = icon("download")),
-        conditionalPanel(
-          condition = "output.is_admin",
-          menuItem("User Management", tabName = "user_mgmt", icon = icon("users"))
+        menuItem("Study & Data", icon = icon("folder-open"),
+          menuSubItem("Study Setup", tabName = "study_setup", icon = icon("clipboard")),
+          menuSubItem("Import & Review", tabName = "upload", icon = icon("upload")),
+          menuSubItem("Map & Harmonize", tabName = "mapping", icon = icon("exchange")),
+          menuSubItem("Data Management", tabName = "file_ops", icon = icon("database")),
+          menuSubItem("Annotations", tabName = "annotations", icon = icon("sticky-note"))
         ),
-        menuItem("User Settings", tabName = "user_settings", icon = icon("cog"))
+        menuItem("Analysis", icon = icon("flask"),
+          menuSubItem("Plate Processing", tabName = "process", icon = icon("cogs")),
+          menuSubItem("Assay Statistics", tabName = "assay_stats", icon = icon("chart-line")),
+          menuSubItem("Kill Rate", tabName = "killrate", icon = icon("percentage")),
+          menuSubItem("Cytokine Profile", tabName = "cytokine", icon = icon("chart-line")),
+          menuSubItem("Results", tabName = "results", icon = icon("table"))
+        ),
+        menuItem("Quality & Reporting", icon = icon("check-circle"),
+          menuSubItem("Scientific QC", tabName = "scientific_qc", icon = icon("check-circle")),
+          menuSubItem("Experiment Report", tabName = "report", icon = icon("file-alt")),
+          menuSubItem("Export", tabName = "export", icon = icon("download"))
+        ),
+        menuItem("Scientific Tools", icon = icon("calculator"),
+          menuSubItem("Calculators", tabName = "calculators", icon = icon("calculator"))
+        ),
+        menuItem("Administration", icon = icon("cog"),
+          menuSubItem("My Settings", tabName = "user_settings", icon = icon("user-cog")),
+          conditionalPanel(
+            condition = "output.is_admin",
+            menuSubItem("User Management", tabName = "user_mgmt", icon = icon("users"))
+          )
+        )
       )
     ),
     dashboardBody(
@@ -151,36 +169,130 @@ ui <- dashboardPage(
       tabItems(
         tabItem(
           tabName = "dashboard",
-          h2("Analysis Platform"),
+          h2("R&D Scientific Analysis Platform"),
           fluidRow(
             box(
               width = 12,
               status = "primary",
-              "This application processes bioassay plate data with the following steps:",
+              "This application helps researchers move from raw experimental data to reviewed, reproducible results:",
               tags$ol(
-                tags$li("Upload plate data files (CSV/Excel/TXT)"),
-                tags$li("Extract well positions from sample names"),
-                tags$li("Process multiple plates simultaneously"),
-                tags$li("Calculate normalized bead counts and adjusted cell values"),
-                tags$li("View plate layouts and quality metrics"),
-                tags$li("Combine and merge different data files"),
-                tags$li("Export processed data in multiple formats")
+                tags$li("Set study context and experimental metadata"),
+                tags$li("Import the original instrument or analysis export"),
+                tags$li("Map different labels and units into a common structure"),
+                tags$li("Review data quality before analysis"),
+                tags$li("Run assay-specific processing, statistics, and QC"),
+                tags$li("Review results, record notes, and export a reproducible analysis")
               )
             )
           )
         ),
         
+        # Scientific QC and assay workbench
+        tabItem(
+          tabName = "scientific_qc",
+          h2("Scientific QC"),
+          fluidRow(
+            box(width = 5, title = "QC Setup", status = "info",
+                uiOutput("qc_column_ui"),
+                numericInput("qc_cv_limit", "CV warning limit (%)", value = 20, min = 0, step = 1),
+                numericInput("qc_missing_limit", "Missing-data warning limit (%)", value = 5, min = 0, step = 0.5),
+                actionButton("run_qc", "Run QC", class = "btn-info")),
+            box(width = 7, title = "QC Metrics", DTOutput("qc_metrics_table"))
+          ),
+          fluidRow(
+            box(width = 12, title = "QC Interpretation", status = "primary", verbatimTextOutput("qc_message"))
+          )
+        ),
+
+        tabItem(
+          tabName = "assay_stats",
+          h2("Assay & Statistics"),
+          fluidRow(
+            box(width = 5, title = "Analysis Setup", status = "primary",
+                uiOutput("stats_column_ui"),
+                selectInput("stats_test", "Statistical method", choices = c(
+                  "Two-group t-test" = "t-test", "Welch t-test" = "Welch t-test",
+                  "One-way ANOVA" = "ANOVA", "Kruskal-Wallis" = "Kruskal-Wallis")),
+                actionButton("run_stats", "Run Analysis", class = "btn-primary")),
+            box(width = 7, title = "Group Summary", DTOutput("stats_summary_table"))
+          ),
+          fluidRow(
+            box(width = 12, title = "Statistical Output", verbatimTextOutput("stats_output"))
+          ),
+          fluidRow(
+            box(width = 12, title = "Dose Response / 4PL", status = "info",
+                uiOutput("curve_column_ui"),
+                actionButton("fit_4pl_btn", "Fit 4PL Curve", class = "btn-info"),
+                plotOutput("curve_plot", height = "400px"),
+                DTOutput("curve_results"))
+          )
+        ),
+
+        tabItem(
+          tabName = "calculators",
+          h2("Scientific Calculators"),
+          fluidRow(
+            box(width = 4, title = "Molar Solution", status = "info",
+                numericInput("calc_molarity", "Target molarity (mol/L)", 0.001, min = 0),
+                numericInput("calc_volume", "Final volume (L)", 0.1, min = 0),
+                numericInput("calc_mw", "Molecular weight (g/mol)", 100, min = 0),
+                actionButton("calc_solution_btn", "Calculate mass", class = "btn-info"),
+                verbatimTextOutput("calc_solution_out")),
+            box(width = 4, title = "C1V1 = C2V2", status = "info",
+                numericInput("calc_c1", "Stock concentration", 10, min = 0),
+                numericInput("calc_c2", "Target concentration", 1, min = 0),
+                numericInput("calc_v2", "Final volume", 100, min = 0),
+                actionButton("calc_dilution_btn", "Calculate stock volume", class = "btn-info"),
+                verbatimTextOutput("calc_dilution_out")),
+            box(width = 4, title = "Serial Dilution", status = "info",
+                numericInput("calc_stock", "Starting concentration", 1000, min = 0),
+                numericInput("calc_factor", "Dilution factor", 10, min = 1.01),
+                numericInput("calc_steps", "Number of steps", 6, min = 1, max = 100, step = 1),
+                numericInput("calc_final_volume", "Final volume per tube", 100, min = 0),
+                actionButton("calc_serial_btn", "Build dilution", class = "btn-info"),
+                DTOutput("calc_serial_table"))
+          )
+        ),
+
+        tabItem(
+          tabName = "report",
+          h2("Experiment Report"),
+          fluidRow(
+            box(width = 4, title = "Report Metadata", status = "primary",
+                textInput("report_experiment_id", "Experiment ID", value = "", placeholder = "Uses Study ID when available"),
+                textInput("report_title", "Experiment title", value = "", placeholder = "Uses Study Title when available"),
+                textAreaInput("report_notes", "Researcher notes", rows = 6),
+                actionButton("generate_report_btn", "Generate Report Data", class = "btn-primary")),
+            box(width = 8, title = "Analysis Manifest", DTOutput("report_manifest"))
+          ),
+          fluidRow(
+            box(width = 12, title = "Download", downloadButton("download_report", "Download CSV Report", class = "btn-success"))
+          )
+        ),
+
         # Data Upload Tab
         tabItem(
           tabName = "upload",
-          h2("Data Upload"),
+          h2("Import & Review"),
           fluidRow(
             box(
               width = 12,
               status = "primary",
-              fileInput("file_upload", "Upload Plate Data File",
+              fileInput("file_upload", "Upload Data File",
                         accept = c(".csv", ".txt", ".xlsx", ".xls"),
                         multiple = FALSE),
+              tags$div(class = "well",
+                h4("What should I upload?"),
+                p("Use the raw export from the instrument or analysis system when possible. Do not manually rename columns just to make them fit this app."),
+                tags$ul(
+                  tags$li("CSV, TXT, XLSX, and XLS files are supported."),
+                  tags$li("Keep one observation or measurement per row when possible."),
+                  tags$li("Include identifiers such as sample, plate, well, treatment, concentration, replicate, or gene when they exist."),
+                  tags$li("Keep units in their own column when possible, for example Concentration = 10 and Unit = µM."),
+                  tags$li("If your format is unusual, upload it as-is and use Map & Harmonize Data before analysis.")
+                ),
+                p(strong("Tip: "), "Do not remove rows or replace missing values before import unless your study method specifically requires it.")
+              ),
               actionButton("preview_btn", "Preview Data", class = "btn-primary"),
               actionButton("save_raw_data", "Save Raw Data", class = "btn-success"),
               hr(),
@@ -198,30 +310,74 @@ ui <- dashboardPage(
           )
         ),
         
-        # Analysis Type Tab
+        # Data mapping keeps the original instrument export intact while creating
+        # a clearly named analysis copy. This is useful when different instruments
+        # or teams use slightly different column names.
         tabItem(
-          tabName = "analysis_type",
-          h2("Select Analysis Type"),
+          tabName = "mapping",
+          h2("Map & Harmonize Data"),
           fluidRow(
-            box(
-              width = 12,
-              status = "primary",
-              radioButtons(
-                "analysis_type",
-                "Choose Analysis Procedure:",
-                choices = c(
-                  "Kill Rate Analysis" = "killrate",
-                  "Cytokine Profile Analysis" = "cytokine",
-                  "Custom Analysis" = "custom"
+            box(width = 7, title = "Column Mapping", status = "primary",
+                p("Different instruments and teams often use different labels for the same measurement. Review the suggested mappings below, then apply only the fields you need."),
+                uiOutput("mapping_ui"),
+                actionButton("apply_mapping", "Apply Mapping", class = "btn-primary"),
+                actionButton("save_harmonized_data", "Save Harmonized Copy", class = "btn-success")),
+            box(width = 5, title = "Before You Map", status = "info",
+                tags$ol(
+                  tags$li(strong("Keep the original file unchanged."), " The app stores the raw upload separately."),
+                  tags$li(strong("Map concepts, not just names."), " For example, RFU can be a Response, while Drug_Name can be Treatment."),
+                  tags$li(strong("Check units."), " Concentrations can be standardized to M, mM, µM, nM, or pM."),
+                  tags$li(strong("Review the preview."), " A mapping is a suggestion, not a scientific decision.")
                 ),
-                selected = "killrate"
-              ),
-              conditionalPanel(
-                condition = "input.analysis_type == 'custom'",
-                textAreaInput("custom_protocol", "Enter Custom Protocol Instructions:", 
-                              rows = 5, placeholder = "Describe your analysis procedure")
-              ),
-              actionButton("save_analysis_prefs", "Save Preferences", class = "btn-primary")
+                hr(),
+                h4("Common examples"),
+                tags$ul(
+                  tags$li("SampleID / Sample_Name → Sample ID"),
+                  tags$li("Drug / Compound / Treatment_Group → Treatment"),
+                  tags$li("Conc_uM / Dose → Concentration"),
+                  tags$li("RFU / OD / Absorbance → Response"),
+                  tags$li("Rep / Replicate_ID → Replicate")
+                ),
+                selectInput("mapping_conc_target_unit", "Standard concentration unit",
+                            choices = c("Do not convert" = "", "M", "mM", "µM", "nM", "pM"),
+                            selected = "")
+            )
+          ),
+          fluidRow(
+            box(width = 6, title = "Mapping Suggestions", DTOutput("mapping_table")),
+            box(width = 6, title = "Harmonized Preview", DTOutput("harmonized_preview"),
+                style = "overflow-x: auto;")
+          ),
+          fluidRow(
+            box(width = 12, title = "Data Quality Checks", status = "warning",
+                DTOutput("harmonized_quality"),
+                helpText("REVIEW means the app found something worth checking. It does not mean the experiment is invalid."))
+          )
+        ),
+
+        # Study setup: this is the context used throughout an analysis session.
+        tabItem(
+          tabName = "study_setup",
+          h2("Study Setup"),
+          fluidRow(
+            box(width = 6, title = "Study Information", status = "primary",
+                textInput("study_id", "Study / Experiment ID", value = "", placeholder = "e.g. EXP-2026-0042"),
+                textInput("study_title", "Study Title", value = "", placeholder = "Short descriptive title"),
+                textInput("study_program", "Program / Project", value = "", placeholder = "Optional project or program"),
+                selectInput("study_status", "Status", choices = c("Draft", "In Progress", "Review", "Complete")),
+                textAreaInput("study_notes", "Study Notes", rows = 5, placeholder = "Record relevant experimental context, assumptions, or deviations."),
+                actionButton("save_study_context", "Save Study Context", class = "btn-primary")
+            ),
+            box(width = 6, title = "Recommended Workflow", status = "info",
+                tags$ol(
+                  tags$li("Set the study context and experimental metadata."),
+                  tags$li("Import the raw dataset and review its structure."),
+                  tags$li("Validate data quality before processing."),
+                  tags$li("Configure the analysis method and process the data."),
+                  tags$li("Review QC, statistics, plots, and exceptions."),
+                  tags$li("Export results and generate the experiment manifest.")
+                ),
+                hr(), h4("Current session"), verbatimTextOutput("study_context_status")
             )
           )
         ),
@@ -235,16 +391,7 @@ ui <- dashboardPage(
               width = 12,
               status = "info",
               h4("Processing Options"),
-              radioButtons("data_source", "Data Source:",
-                           choices = c("Use processed data" = "processed", 
-                                       "Upload new file" = "upload"),
-                           selected = "processed"),
-              conditionalPanel(
-                condition = "input.data_source == 'upload'",
-                fileInput("process_file_upload", "Upload Plate Data File",
-                          accept = c(".csv", ".txt", ".xlsx", ".xls"),
-                          multiple = FALSE)
-              ),
+              p("Use the dataset from Import & Review. If your file uses different labels, map it first. Keeping one import path avoids accidental analysis of a different file."),
               uiOutput("plate_config_ui"),
               uiOutput("column_selectors"),
               actionButton("process_btn", "Process Plate Data", class = "btn-info"),
@@ -348,8 +495,7 @@ ui <- dashboardPage(
               ),
               p("This analysis identifies wells where the selected row value is greater than the majority of values above it in the same column."),
               p("For these wells, we calculate an average of qualified values, then compute kill rate as (1-(cell/avg))*100"),
-              selectInput("reference_row", "Select Reference Row:", 
-                          choices = LETTERS[1:8], selected = "H"),
+              uiOutput("reference_row_ui"),
               actionButton("calc_killrate", "Calculate Kill Rates", class = "btn-info"),
               actionButton("save_killrate_data", "Save Kill Rate Data", class = "btn-success")
             )
@@ -474,12 +620,13 @@ ui <- dashboardPage(
         # File Operations Tab
         tabItem(
           tabName = "file_ops",
-          h2("File Operations"),
+          h2("Data Management"),
           fluidRow(
             box(
               width = 12,
               status = "primary",
               h4("Combine Multiple Files"),
+               p("Append Rows is the safest default when files share a schema. Joins use matching column names, so review the result before saving."),
               fileInput("merge_files", "Upload Files to Combine",
                         multiple = TRUE,
                         accept = c(".csv", ".txt", ".xlsx", ".xls")),
@@ -490,7 +637,7 @@ ui <- dashboardPage(
                                        "Right Join (last file's columns)" = "right",
                                        "Bind Rows (stack tables)" = "bind_rows",
                                        "Bind Columns (side by side)" = "bind_cols"),
-                           selected = "full"),
+                           selected = "bind_rows"),
               actionButton("merge_btn", "Combine Files", class = "btn-primary"),
               actionButton("save_merged_data", "Save Merged Data", class = "btn-success")
             )
@@ -508,7 +655,7 @@ ui <- dashboardPage(
         # Export Tab
         tabItem(
           tabName = "export",
-          h2("Data Export"),
+          h2("Export Results"),
           fluidRow(
             box(
               width = 12,
@@ -624,20 +771,46 @@ ui <- dashboardPage(
   )
   
   server <- function(input, output, session) {
-    # Initialize user database
+    # Initialize user database.
+    # Never ship credentials with the repository. On a fresh deployment, set
+    # RDLAB_ADMIN_PASSWORD in the server environment before starting the app.
     if (file.exists(USER_DB_PATH)) {
       user_base <- readRDS(USER_DB_PATH)
     } else {
+      # First launch should be easy for a local researcher, but we still avoid
+      # shipping a known password in the repository. A deployment can provide
+      # its own password through RDLAB_ADMIN_PASSWORD. For a local first run,
+      # generate a one-time password and print it to the R console.
+      admin_password <- Sys.getenv("RDLAB_ADMIN_PASSWORD")
+      generated_password <- FALSE
+
+      if (!nzchar(admin_password)) {
+        password_chars <- c(LETTERS, letters, 0:9)
+        admin_password <- paste0(sample(password_chars, 20, replace = TRUE), collapse = "")
+        generated_password <- TRUE
+      }
+
       user_base <- tibble(
         user = "admin",
-        password = sodium::password_store("adminpass"),
+        password = sodium::password_store(admin_password),
         permissions = "admin",
-        name = "Admin",
+        name = "Administrator",
         created = as.character(Sys.time()),
-        last_login = as.character(Sys.time()),
+        last_login = NA_character_,
         active = TRUE
       )
       saveRDS(user_base, USER_DB_PATH)
+
+      if (generated_password) {
+        cat("\n============================================================\n")
+        cat("R&D LAB AUTOMATION TOOL - FIRST RUN\n")
+        cat("============================================================\n")
+        cat("Username: admin\n")
+        cat("Temporary first-run password:", admin_password, "\n")
+        cat("Save this password. Change it after signing in if needed.\n")
+        cat("The password is stored only as a secure hash in user_db.rds.\n")
+        cat("============================================================\n\n")
+      }
     }
     
     # Reactive values
@@ -658,7 +831,12 @@ ui <- dashboardPage(
       cytokine_std_curves = NULL,
       annotations = list(),
       user_saved_analyses = NULL,
-      annotated_data = NULL
+      annotated_data = NULL,
+      qc_metrics = NULL,
+      stats_summary = NULL,
+      stats_result = NULL,
+      curve_fit = NULL,
+      report_manifest = NULL
     )
     
     # Authentication
@@ -689,12 +867,33 @@ ui <- dashboardPage(
       user_info <- rv$user_base %>% filter(user == credentials()$info$user)
       user_info$name
     })
+
+    # Study metadata stays separate from raw data so changing a file does not erase context.
+    rv$study_context <- reactiveValues(data = list())
+    observeEvent(input$save_study_context, {
+      req(credentials()$user_auth)
+      rv$study_context$data <- list(id = trimws(input$study_id), title = trimws(input$study_title),
+        program = trimws(input$study_program), status = input$study_status, notes = input$study_notes, updated = Sys.time())
+      user_dir <- file.path(USER_DATA_DIR, credentials()$info$user)
+      if (!dir.exists(user_dir)) dir.create(user_dir, recursive = TRUE)
+      saveRDS(rv$study_context$data, file.path(user_dir, "study_context.rds"))
+      showNotification("Study context saved.", type = "message")
+    })
+
+    output$study_context_status <- renderPrint({
+      ctx <- rv$study_context$data
+      if (!length(ctx)) { cat("No study context saved for this session."); return() }
+      cat("Study:", ifelse(nzchar(ctx$id), ctx$id, "Not specified"), "\n")
+      cat("Title:", ifelse(nzchar(ctx$title), ctx$title, "Not specified"), "\n")
+      cat("Status:", ctx$status, "\n")
+      if (nzchar(ctx$program)) cat("Program:", ctx$program, "\n")
+    })
     
     # Tab visibility control - hide all tabs before login
     observe({
       # Hide all tabs initially
-      items <- c("dashboard", "upload", "process", "results", "killrate", "file_ops", 
-                 "export", "user_mgmt", "analysis_type", "cytokine", "annotations", "user_settings")
+      items <- c("dashboard", "upload", "mapping", "process", "results", "scientific_qc", "assay_stats", "calculators", "report", "killrate", "file_ops", 
+                 "export", "user_mgmt", "study_setup", "cytokine", "annotations", "user_settings")
       
       for (item in items) {
         hideTab(inputId = "sidebar", target = item)
@@ -707,12 +906,16 @@ ui <- dashboardPage(
         showTab(inputId = "sidebar", target = "upload")
         showTab(inputId = "sidebar", target = "process")
         showTab(inputId = "sidebar", target = "results")
+        showTab(inputId = "sidebar", target = "scientific_qc")
+        showTab(inputId = "sidebar", target = "assay_stats")
+        showTab(inputId = "sidebar", target = "calculators")
+        showTab(inputId = "sidebar", target = "report")
         showTab(inputId = "sidebar", target = "killrate")
         showTab(inputId = "sidebar", target = "cytokine")
         showTab(inputId = "sidebar", target = "annotations")
         showTab(inputId = "sidebar", target = "file_ops")
         showTab(inputId = "sidebar", target = "export")
-        showTab(inputId = "sidebar", target = "analysis_type")
+        showTab(inputId = "sidebar", target = "study_setup")
         showTab(inputId = "sidebar", target = "user_settings")
         
         # Only show user management to admins
@@ -752,7 +955,13 @@ ui <- dashboardPage(
                               "txt" = read_tsv(input$file_upload$datapath),
                               stop("Invalid file type")
         )
-        showNotification("File uploaded successfully", type = "message")
+        # A new upload starts a fresh data stage. Keeping the previous mapping
+        # would be confusing and could accidentally apply the wrong schema.
+        rv$harmonized_data <- NULL
+        rv$processed_data <- NULL
+        rv$normalized_data <- NULL
+        rv$plate_stats <- NULL
+        showNotification("File uploaded successfully. Review Map & Harmonize Data before analysis.", type = "message")
       }, error = function(e) {
         showNotification(paste("Error uploading file:", e$message), type = "error")
       })
@@ -834,51 +1043,69 @@ ui <- dashboardPage(
     
     # Plate configuration UI
     output$plate_config_ui <- renderUI({
-      req(rv$raw_data)
+      req(mapping_data())
       fluidRow(
         column(4,
                numericInput("num_sets", "Number of Plate Sets:",
-                            value = 1, min = 1, max = 10)
+                            value = 1, min = 1, max = 100)
         ),
         column(4,
                numericInput("num_plates", "Number of Plates per Set:",
-                            value = 1, min = 1, max = 10)
+                            value = 1, min = 1, max = 100)
         ),
         column(4,
-               numericInput("wells_per_plate", "Wells per Plate:",
-                            value = 96, min = 1, max = 384)
+               selectInput("wells_per_plate", "Wells per Plate:",
+                           choices = c("24" = 24, "48" = 48, "96" = 96,
+                                       "384" = 384, "1536" = 1536),
+                           selected = 96)
         )
       )
     })
     
+    mapping_data <- reactive({
+      if (!is.null(rv$harmonized_data)) rv$harmonized_data else rv$raw_data
+    })
+
     # Column selection UI
     output$column_selectors <- renderUI({
-      req(rv$raw_data)
-      cols <- names(rv$raw_data)
+      dat <- mapping_data()
+      req(dat)
+      cols <- names(dat)
       
       tagList(
+        helpText("Map & Harmonize can create standard fields such as Well, Sample ID, Plate ID, and Treatment. Use those standardized fields here when available."),
         fluidRow(
-          column(4,
+          column(3,
+                 selectInput("well_col", "Well Column (preferred)", 
+                             choices = c("None" = "", cols),
+                             selected = if ("Well" %in% cols) "Well" else "")
+          ),
+          column(3,
                  selectInput("sample_col", "Sample Name Column", 
-                             choices = c("Select column..." = "", cols))
+                             choices = c("Select column..." = "", cols),
+                             selected = if ("Sample ID" %in% cols) "Sample ID" else "")
           ),
-          column(4,
+          column(3,
                  selectInput("beads_col", "Beads Count Column", 
-                             choices = c("Select column..." = "", cols))
+                             choices = c("Select column..." = "", cols),
+                             selected = if ("Beads" %in% cols) "Beads" else "")
           ),
-          column(4,
+          column(3,
                  selectInput("cells_col", "Cells Count Column", 
-                             choices = c("Select column..." = "", cols))
+                             choices = c("Select column..." = "", cols),
+                             selected = if ("Cells" %in% cols) "Cells" else "")
           )
         ),
         fluidRow(
           column(6,
                  selectInput("plate_col", "Plate Column (optional)", 
-                             choices = c("None" = "", cols))
+                             choices = c("None" = "", cols),
+                             selected = if ("Plate ID" %in% cols) "Plate ID" else "")
           ),
           column(6,
                  selectInput("set_col", "Set Column (optional)", 
-                             choices = c("None" = "", cols))
+                             choices = c("None" = "", cols),
+                             selected = if ("Set ID" %in% cols) "Set ID" else "")
           )
         )
       )
@@ -886,111 +1113,318 @@ ui <- dashboardPage(
     
     # Process data
     observeEvent(input$process_btn, {
-      req(rv$raw_data, input$sample_col, input$beads_col, input$cells_col)
-      
+      dat_source <- mapping_data()
+      req(dat_source, input$beads_col, input$cells_col)
+      if (is.null(input$well_col) || !nzchar(input$well_col)) req(input$sample_col)
+
       tryCatch({
         wells_per_plate <- input$wells_per_plate
         total_sets <- input$num_sets
         plates_per_set <- input$num_plates
-        total_wells <- nrow(rv$raw_data)
+        total_wells <- nrow(dat_source)
         expected_wells <- total_sets * plates_per_set * wells_per_plate
-        
+
         if (total_wells != expected_wells) {
           showNotification(
-            paste("Warning: Data has", total_wells, "rows but expected", expected_wells,
-                  "for", total_sets, "set(s) with", plates_per_set, "plates each."),
+            paste("Data contains", total_wells, "rows; the selected plate layout expects",
+                  expected_wells, "rows. Processing will continue, but review the layout."),
             type = "warning", duration = 10
           )
         }
-        
-        processed <- rv$raw_data %>%
+
+        # Convert measurements explicitly so Excel-formatted numbers do not
+        # quietly remain character values and contaminate downstream analysis.
+        processed <- dat_source %>%
           mutate(
-            Well = toupper(stringr::str_extract(.[[input$sample_col]], "[A-H]\\d{1,2}")),
-            Row = stringr::str_extract(Well, "[A-H]"),
-            Column = as.numeric(stringr::str_extract(Well, "\\d+"))
-          ) %>%
-          rename(
-            Beads = !!sym(input$beads_col),
-            Cells = !!sym(input$cells_col)
+            Well = if (!is.null(input$well_col) && nzchar(input$well_col))
+              toupper(parse_well_identifier(.data[[input$well_col]]))
+            else
+              toupper(stringr::str_extract(as.character(.data[[input$sample_col]]), "[A-P]\\d{1,2}")),
+            Row = stringr::str_extract(Well, "[A-P]"),
+            Column = as.numeric(stringr::str_extract(Well, "\\d+")),
+            Beads = suppressWarnings(as.numeric(.data[[input$beads_col]])),
+            Cells = suppressWarnings(as.numeric(.data[[input$cells_col]]))
           )
-        
+
         if (input$plate_col != "") {
-          processed <- processed %>% mutate(Plate = as.factor(.[[input$plate_col]]))
+          processed <- processed %>% mutate(Plate = as.factor(.data[[input$plate_col]]))
         } else {
           processed <- processed %>%
-            mutate(Plate = as.factor(rep(1:plates_per_set, each = wells_per_plate, length.out = n())))
+            mutate(Plate = as.factor(rep(1:plates_per_set,
+                                         each = wells_per_plate,
+                                         length.out = n())))
         }
-        
+
         if (input$set_col != "") {
-          processed <- processed %>% mutate(Set = as.factor(.[[input$set_col]]))
+          processed <- processed %>% mutate(Set = as.factor(.data[[input$set_col]]))
         } else {
           processed <- processed %>%
-            mutate(Set = as.factor(rep(1:total_sets, each = plates_per_set * wells_per_plate, length.out = n())))
+            mutate(Set = as.factor(rep(1:total_sets,
+                                       each = plates_per_set * wells_per_plate,
+                                       length.out = n())))
         }
-        
-        # Calculate normalized values
-        normalized <- processed %>%
-          group_by(Set, Plate) %>%
-          mutate(
-            Beads = ifelse(is.na(Beads) | Beads <= 0, NA, Beads),
-            Cells = ifelse(is.na(Cells) | Cells <= 0, NA, Cells),
-            
-            Beads_Max = max(Beads, na.rm = TRUE),
-            Norm_Beads = ifelse(Beads_Max > 0, Beads / Beads_Max, NA),
-            Adjusted_Cells = ifelse(Norm_Beads > 0, Cells / Norm_Beads, NA),
-            
-            Beads_Z = (Beads - mean(Beads, na.rm = TRUE)) / sd(Beads, na.rm = TRUE),
-            Beads_MAD = mad(Beads, na.rm = TRUE),
-            Beads_Outlier = abs(Beads_Z) > 3 | abs(Beads - median(Beads, na.rm = TRUE)) > 5 * Beads_MAD
-          ) %>%
-          ungroup()
-        
-        # Create plate layouts
+
+        # Run the scientific normalization through the tested core method.
+        method <- if (input$outlier_method == "None") "MAD" else input$outlier_method
+        threshold <- if (input$outlier_method == "None") 1e12 else input$outlier_threshold
+
+        normalized <- normalize_plate(
+          processed,
+          beads_col = "Beads",
+          cells_col = "Cells",
+          outlier_method = method,
+          outlier_threshold = threshold,
+          normalization = input$normalization_method
+        )
+
+        if (input$outlier_method == "None") {
+          normalized$Beads_Outlier <- FALSE
+          normalized$Cells_Outlier <- FALSE
+        }
+
+        # Keep the familiar well-by-well layout separate from the long-form
+        # results so researchers can inspect either representation.
         create_plate_layout <- function(data, value_col) {
           data %>%
             select(Set, Plate, Row, Column, !!sym(value_col)) %>%
-            pivot_wider(names_from = Column, values_from = !!sym(value_col), values_fill = NA) %>%
+            filter(!is.na(Row), !is.na(Column)) %>%
+            pivot_wider(names_from = Column, values_from = !!sym(value_col),
+                        values_fill = NA) %>%
             arrange(Set, Plate, Row)
         }
-        
+
         rv$plate_layouts <- list(
           beads = create_plate_layout(normalized, "Beads"),
           cells = create_plate_layout(normalized, "Cells"),
           norm_beads = create_plate_layout(normalized, "Norm_Beads"),
           adj_cells = create_plate_layout(normalized, "Adjusted_Cells")
         )
-        
-        # Calculate plate statistics
-        plate_stats <- normalized %>%
-          group_by(Set, Plate) %>%
-          summarise(
-            Wells = n(),
-            Wells_With_Data = sum(!is.na(Beads) & !is.na(Cells)),
-            Mean_Beads = mean(Beads, na.rm = TRUE),
-            Median_Beads = median(Beads, na.rm = TRUE),
-            Mean_Cells = mean(Cells, na.rm = TRUE),
-            Median_Cells = median(Cells, na.rm = TRUE),
-            Mean_Adjusted_Cells = mean(Adjusted_Cells, na.rm = TRUE),
-            Median_Adjusted_Cells = median(Adjusted_Cells, na.rm = TRUE),
-            Beads_CV = sd(Beads, na.rm = TRUE) / mean(Beads, na.rm = TRUE) * 100,
-            Cells_CV = sd(Cells, na.rm = TRUE) / mean(Cells, na.rm = TRUE) * 100,
-            Beads_Outliers = sum(Beads_Outlier, na.rm = TRUE),
-            .groups = "drop"
-          )
-        
+
+        plate_stats <- plate_qc_summary(normalized)
+
         rv$processed_data <- processed
         rv$normalized_data <- normalized
         rv$plate_stats <- plate_stats
-        rv$process_log <- paste("Data processing completed successfully for", 
-                                total_sets, "set(s) with", plates_per_set, "plates each")
-        
+
+        qc_issues <- validation_report(normalized)
+        rv$process_log <- paste(
+          "Processing completed successfully.",
+          paste0("Normalization: ", input$normalization_method, "."),
+          paste0("Outlier method: ", input$outlier_method, "."),
+          if (length(qc_issues)) paste0("Review: ", paste(qc_issues, collapse = " "))
+          else "Basic validation checks passed."
+        )
+
         showNotification("Data processed successfully", type = "message")
       }, error = function(e) {
         rv$process_log <- paste("Processing error:", e$message)
         showNotification(paste("Error processing data:", e$message), type = "error")
       })
     })
-    
+
+    # ---------------- Data mapping and harmonization ----------------
+    output$mapping_ui <- renderUI({
+      dat <- rv$raw_data
+      req(dat)
+      suggestions <- suggest_column_mapping(dat)
+      tagList(
+        lapply(seq_len(nrow(suggestions)), function(i) {
+          target <- suggestions$Standard_Field[i]
+          selected <- suggestions$Source_Column[i]
+          selectInput(
+            inputId = paste0("map_", make.names(target)),
+            label = target,
+            choices = c("Do not map" = "", names(dat)),
+            selected = if (nzchar(selected)) selected else ""
+          )
+        })
+      )
+    })
+
+    mapping_reactive <- reactive({
+      dat <- rv$raw_data
+      req(dat)
+      fields <- standard_data_fields()
+      rows <- lapply(fields, function(target) {
+        value <- input[[paste0("map_", make.names(target))]] %||% ""
+        data.frame(Standard_Field = target, Source_Column = value,
+                   stringsAsFactors = FALSE)
+      })
+      dplyr::bind_rows(rows)
+    })
+
+    output$mapping_table <- renderDT({
+      dat <- rv$raw_data
+      req(dat)
+      suggestion <- suggest_column_mapping(dat)
+      datatable(suggestion, options = list(pageLength = 15, scrollX = TRUE),
+                rownames = FALSE)
+    })
+
+    observeEvent(input$apply_mapping, {
+      dat <- rv$raw_data
+      req(dat)
+      mapping <- mapping_reactive()
+      tryCatch({
+        harmonized <- harmonize_dataset(
+          dat, mapping,
+          concentration_target_unit = input$mapping_conc_target_unit %||% ""
+        )
+        rv$harmonized_data <- harmonized
+        showNotification(
+          paste("Mapping applied. The original upload remains unchanged.",
+                ncol(harmonized), "columns are available in the harmonized dataset."),
+          type = "message", duration = 6
+        )
+      }, error = function(e) {
+        showNotification(paste("Mapping could not be applied:", e$message),
+                         type = "error", duration = 8)
+      })
+    })
+
+    observeEvent(input$save_harmonized_data, {
+      req(rv$harmonized_data, credentials()$user_auth)
+      user_dir <- file.path(USER_DATA_DIR, credentials()$info$user)
+      if (!dir.exists(user_dir)) dir.create(user_dir, recursive = TRUE)
+      filename <- paste0("harmonized_data_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".rds")
+      saveRDS(rv$harmonized_data, file.path(user_dir, filename))
+      showNotification(paste("Saved harmonized copy as", filename), type = "message")
+    })
+
+    output$harmonized_preview <- renderDT({
+      dat <- rv$harmonized_data
+      req(dat)
+      datatable(utils::head(dat, 25), options = list(scrollX = TRUE, pageLength = 10),
+                rownames = FALSE)
+    })
+
+    output$harmonized_quality <- renderDT({
+      dat <- rv$harmonized_data %||% rv$raw_data
+      req(dat)
+      datatable(data_quality_summary(dat), options = list(dom = "t"),
+                rownames = FALSE)
+    })
+
+    # Scientific QC helpers use either processed data or the latest upload.
+    analysis_data <- reactive({
+      # Prefer the latest processed results, then the harmonized dataset, and
+      # finally the untouched upload. This keeps each stage predictable.
+      if (!is.null(rv$normalized_data)) rv$normalized_data
+      else if (!is.null(rv$harmonized_data)) rv$harmonized_data
+      else rv$raw_data
+    })
+
+    output$qc_column_ui <- renderUI({
+      dat <- analysis_data(); req(dat)
+      selectInput("qc_value_col", "Measurement column", choices = names(dat), selected = if ("Adjusted_Cells" %in% names(dat)) "Adjusted_Cells" else names(dat)[1])
+    })
+
+    observeEvent(input$run_qc, {
+      dat <- analysis_data(); req(dat, input$qc_value_col)
+      tryCatch({
+        rv$qc_metrics <- qc_metrics(dat, input$qc_value_col, cv_limit = input$qc_cv_limit, missing_limit = input$qc_missing_limit)
+        showNotification("QC completed. Review metrics before accepting the dataset.", type = "message")
+      }, error = function(e) showNotification(paste("QC error:", e$message), type = "error"))
+    })
+
+    output$qc_metrics_table <- renderDT({
+      req(rv$qc_metrics)
+      datatable(rv$qc_metrics, rownames = FALSE, options = list(dom = "t", scrollX = TRUE))
+    })
+
+    output$qc_message <- renderPrint({
+      req(rv$qc_metrics)
+      review <- rv$qc_metrics$Metric[rv$qc_metrics$Status == "REVIEW"]
+      if (length(review)) cat("REVIEW REQUIRED:\n", paste(review, collapse = ", "), "\n\nThese flags are warnings, not automatic exclusions. Review the raw data and assay context before deciding what to exclude.\n")
+      else cat("QC checks passed the configured warning limits. This does not replace scientific review of controls, assay validity, or protocol-specific acceptance criteria.\n")
+    })
+
+    output$stats_column_ui <- renderUI({
+      dat <- analysis_data(); req(dat)
+      numeric_choices <- names(dat)[vapply(dat, function(x) is.numeric(x) || is.character(x), logical(1))]
+      group_choices <- names(dat)
+      tagList(
+        selectInput("stats_value_col", "Measurement", choices = numeric_choices),
+        selectInput("stats_group_col", "Grouping variable", choices = group_choices)
+      )
+    })
+
+    observeEvent(input$run_stats, {
+      dat <- analysis_data(); req(dat, input$stats_value_col, input$stats_group_col)
+      tryCatch({
+        rv$stats_summary <- assay_summary(dat, input$stats_value_col, input$stats_group_col)
+        rv$stats_result <- choose_statistical_test(dat, input$stats_value_col, input$stats_group_col, input$stats_test)
+        showNotification("Statistical analysis completed. Inspect assumptions and group sizes before interpretation.", type = "message")
+      }, error = function(e) showNotification(paste("Statistics error:", e$message), type = "error"))
+    })
+
+    output$stats_summary_table <- renderDT({ req(rv$stats_summary); datatable(rv$stats_summary, rownames = FALSE, options = list(scrollX = TRUE)) })
+    output$stats_output <- renderPrint({ req(rv$stats_result); print(rv$stats_result) })
+
+    output$curve_column_ui <- renderUI({
+      dat <- analysis_data(); req(dat)
+      tagList(
+        selectInput("curve_conc_col", "Concentration column", choices = names(dat)),
+        selectInput("curve_response_col", "Response column", choices = names(dat))
+      )
+    })
+
+    observeEvent(input$fit_4pl_btn, {
+      dat <- analysis_data(); req(dat, input$curve_conc_col, input$curve_response_col)
+      tryCatch({
+        fit <- fit_4pl(suppressWarnings(as.numeric(dat[[input$curve_conc_col]])), suppressWarnings(as.numeric(dat[[input$curve_response_col]])))
+        rv$curve_fit <- fit
+        showNotification("4PL fit completed.", type = "message")
+      }, error = function(e) showNotification(paste("4PL error:", e$message), type = "error"))
+    })
+
+    output$curve_plot <- renderPlot({
+      req(rv$curve_fit)
+      d <- rv$curve_fit$data
+      ggplot(d, aes(x = Concentration, y = Response)) +
+        geom_point() +
+        geom_line(aes(y = Fitted), linewidth = 0.8) +
+        scale_x_log10() +
+        labs(title = paste0("4PL dose-response fit, R² = ", round(rv$curve_fit$r_squared, 4)), x = "Concentration", y = "Response") +
+        theme_minimal()
+    })
+    output$curve_results <- renderDT({ req(rv$curve_fit); datatable(rv$curve_fit$data, rownames = FALSE, options = list(scrollX = TRUE)) })
+
+    observeEvent(input$calc_solution_btn, {
+      mass <- solution_from_molarity(input$calc_molarity, input$calc_volume, input$calc_mw)
+      output$calc_solution_out <- renderPrint({ cat("Required mass:", signif(mass, 6), "g\n") })
+    })
+    observeEvent(input$calc_dilution_btn, {
+      v1 <- dilution_volume(input$calc_c1, input$calc_c2, input$calc_v2)
+      output$calc_dilution_out <- renderPrint({ cat("Stock volume:", signif(v1, 6), "units of volume\n", "Diluent volume:", signif(input$calc_v2 - v1, 6), "units of volume\n") })
+    })
+    observeEvent(input$calc_serial_btn, {
+      tryCatch({
+        output$calc_serial_table <- renderDT(datatable(serial_dilution_table(input$calc_stock, input$calc_factor, input$calc_steps, input$calc_final_volume), rownames = FALSE))
+      }, error = function(e) showNotification(paste("Dilution error:", e$message), type = "error"))
+    })
+
+    observeEvent(input$generate_report_btn, {
+      dat <- analysis_data(); req(dat)
+      manifest <- data.frame(
+        Item = c("Experiment ID", "Title", "Generated", "User", "Rows", "Columns", "Data objects", "Notes"),
+        Value = c(input$report_experiment_id, input$report_title, as.character(Sys.time()), credentials()$info$user,
+                  nrow(dat), ncol(dat), paste(c(if (!is.null(rv$raw_data)) "raw", if (!is.null(rv$normalized_data)) "normalized", if (!is.null(rv$plate_stats)) "plate_qc"), collapse = ", "), input$report_notes),
+        stringsAsFactors = FALSE
+      )
+      rv$report_manifest <- manifest
+      showNotification("Report manifest generated. It records the analysis context without modifying the source data.", type = "message")
+    })
+    output$report_manifest <- renderDT({ req(rv$report_manifest); datatable(rv$report_manifest, rownames = FALSE, options = list(scrollX = TRUE)) })
+    output$download_report <- downloadHandler(
+      filename = function() paste0("rdlab_report_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+      content = function(file) {
+        dat <- rv$report_manifest
+        if (is.null(dat)) dat <- data.frame(Item = "Status", Value = "Generate the report first.")
+        write.csv(dat, file, row.names = FALSE, na = "")
+      }
+    )
+
     # Save processed data
     observeEvent(input$save_processed_data, {
       req(rv$processed_data, credentials()$user_auth)
@@ -1121,58 +1555,47 @@ ui <- dashboardPage(
       cat(rv$process_log)
     })
     
+    output$reference_row_ui <- renderUI({
+      dat <- analysis_data(); req(dat)
+      rows <- sort(unique(as.character(dat$Row)))
+      rows <- rows[nzchar(rows) & !is.na(rows)]
+      if (!length(rows)) return(helpText("Process plate data first to identify reference rows."))
+      selectInput("reference_row", "Reference row / control row",
+                          choices = rows, selected = tail(rows, 1))
+    })
+
     # Kill rate analysis
     observeEvent(input$calc_killrate, {
       req(rv$normalized_data, input$reference_row)
-      
+
       tryCatch({
-        ref_row <- input$reference_row
-        tolerance <- 1e-3 
-        
-        qualified_ref <- rv$normalized_data %>%
-          group_by(Set, Plate, Column) %>%
-          group_modify(~ {
-            ref_data <- .x %>% filter(Row == ref_row)
-            if (nrow(ref_data) == 0 || is.na(ref_data$Adjusted_Cells)) {
-              .x$majority_distinct <- FALSE
-              return(.x)
-            }
-            
-            ref_val <- ref_data$Adjusted_Cells[1]
-            other_vals <- .x %>%
-              filter(Row != ref_row) %>%
-              pull(Adjusted_Cells)
-            
-            valid_comparisons <- sum(!is.na(other_vals))
-            different_count <- sum(abs(other_vals - ref_val) > tolerance, na.rm = TRUE)
-            
-            .x$majority_distinct <- .x$Row == ref_row & different_count > (valid_comparisons / 2)
-            .x
-          }) %>%
-          ungroup() %>%
-          filter(majority_distinct) %>%
-          select(Set, Plate, Column, Adjusted_Cells) %>%
-          rename(Qualified_Ref = Adjusted_Cells)
-        
-        avg_ref <- mean(qualified_ref$Qualified_Ref, na.rm = TRUE)
-        
-        kill_rates <- rv$normalized_data %>%
-          mutate(
-            Kill_Rate = ifelse(!is.na(Adjusted_Cells) & Adjusted_Cells > 0,
-                               (1 - (Adjusted_Cells / avg_ref)) * 100,
-                               NA)
+        result <- calculate_kill_rate(
+          rv$normalized_data,
+          reference_row = input$reference_row,
+          tolerance = 1e-3
+        )
+
+        rv$qualified_ref <- result$qualified_ref
+        rv$avg_ref <- result$average_reference
+        rv$kill_rates <- result$results
+
+        if (!is.finite(rv$avg_ref)) {
+          showNotification(
+            "No qualified reference wells were found. Review the reference row and plate layout.",
+            type = "warning", duration = 10
           )
-        
-        rv$qualified_ref <- qualified_ref
-        rv$avg_ref <- avg_ref
-        rv$kill_rates <- kill_rates
-        
-        showNotification("Kill rate calculation completed", type = "message")
+        } else {
+          showNotification(
+            paste("Kill rate calculation completed. Qualified reference mean:",
+                  signif(rv$avg_ref, 6)),
+            type = "message"
+          )
+        }
       }, error = function(e) {
         showNotification(paste("Error calculating kill rates:", e$message), type = "error")
       })
     })
-    
+
     # Save kill rate data
     observeEvent(input$save_killrate_data, {
       req(rv$kill_rates, credentials()$user_auth)
@@ -1821,16 +2244,8 @@ ui <- dashboardPage(
             file_to_load <- rv$user_saved_analyses$File[input$user_saved_analyses_rows_selected]
             loaded_data <- readRDS(file.path(user_dir, file_to_load))
             
-            if (grepl("analysis_prefs", file_to_load)) {
-              updateRadioButtons(session, "analysis_type", selected = loaded_data$analysis_type)
-              if (!is.null(loaded_data$custom_protocol)) {
-                updateTextAreaInput(session, "custom_protocol", value = loaded_data$custom_protocol)
-              }
-              showNotification("Analysis preferences loaded", type = "message")
-            } else {
-              rv$loaded_analysis <- loaded_data
-              showNotification(paste("Loaded:", file_to_load), type = "message")
-            }
+            rv$loaded_analysis <- loaded_data
+            showNotification(paste("Loaded:", file_to_load), type = "message")
           })
           
           observeEvent(input$delete_analysis, {
@@ -1886,6 +2301,16 @@ ui <- dashboardPage(
             req(credentials()$user_auth)
             
             user_dir <- file.path(USER_DATA_DIR, credentials()$info$user)
+            study_file <- file.path(user_dir, "study_context.rds")
+            if (file.exists(study_file)) {
+              ctx <- readRDS(study_file)
+              rv$study_context$data <- ctx
+              updateTextInput(session, "study_id", value = ctx$id %||% "")
+              updateTextInput(session, "study_title", value = ctx$title %||% "")
+              updateTextInput(session, "study_program", value = ctx$program %||% "")
+              updateSelectInput(session, "study_status", selected = ctx$status %||% "Draft")
+              updateTextAreaInput(session, "study_notes", value = ctx$notes %||% "")
+            }
             prefs_file <- file.path(user_dir, "user_prefs.rds")
             
             if (file.exists(prefs_file)) {

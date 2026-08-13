@@ -1,260 +1,116 @@
-# R&D Lab Automation & Data Processing
+# R&D Scientific Data Automation and Analysis Platform
 
-A collection of software tools built to automate repetitive data processing and analysis workflows in a research environment.
+A configurable R Shiny application for laboratory and pharmaceutical R&D workflows. The project combines data import, plate processing, quality control, assay analysis, statistics, scientific calculators, visualization, annotations, and reproducible experiment manifests in one workspace.
 
-This work was part of my Software & Data Engineering internship at Simcere of America. The main goal was pretty straightforward: take workflows that researchers were doing manually in Excel or across disconnected data sources and turn them into repeatable software pipelines.
+The goal is not to replace scientific judgment. The software makes common calculations and checks easier to run, easier to review, and easier to reproduce while keeping raw data separate from processed results.
 
-The work covered clinical data processing, laboratory quality control, and research data analysis.
+## Current capabilities
 
-## What I Built
+### Data and plate workflows
+- CSV, TSV, Excel import
+- Multiple plate and set handling
+- Well-position extraction
+- Bead normalization
+- Adjusted cell calculations
+- Plate layouts and heatmaps
+- Raw and processed dataset storage
 
-The work included several related automation systems:
+### Scientific quality control
+- Missing-data checks
+- Mean, median, SD, SEM, and CV
+- MAD and Z-score outlier flagging
+- Configurable QC warning limits
+- Plate-level QC summaries
+- Human-readable review messages
+- Outliers are flagged rather than silently deleted
 
-* Python and R ETL pipelines for clinical data
-* An R Shiny application for laboratory data quality control
-* Automated bioassay analysis and normalization
-* Data validation and transformation workflows
-* Multi-format file processing and export
-* Automated testing for data processing and analysis components
+### Assay and statistical analysis
+- Group summaries
+- Two-group t-test
+- Welch t-test
+- One-way ANOVA
+- Kruskal-Wallis
+- Four-parameter logistic dose-response fitting
+- Log-log standard curves
+- Fit diagnostics and residual data
+- Kill-rate analysis
+- Cytokine workflow support
 
-## Clinical Data Pipelines
+### Scientific calculators
+- Molar solution preparation
+- C1V1 dilution calculations
+- Serial dilution planning
+- Percent change
+- Fold change
+- Control normalization
 
-Clinical data was coming from more than 15 external sources, with different formats and conventions.
+### Reproducibility
+- Experiment IDs and notes
+- Analysis manifests
+- User and timestamp tracking
+- Saved analysis objects
+- Secure first-run authentication
+- No experimental data is bundled in the repository
 
-The pipeline standardized this process into four stages:
+## Design principles
 
-```text
-Extract
-   |
-   v
-Transform
-   |
-   v
-Validate
-   |
-   v
-Load
+1. **Researcher control**: important thresholds, columns, methods, and workflow choices are configurable.
+2. **Transparent calculations**: core methods live in `R/analysis_core.R` and are separated from the Shiny interface.
+3. **No silent data deletion**: questionable observations are surfaced for review.
+4. **Raw data preservation**: imported data is kept separate from derived data.
+5. **Reproducibility**: the application records analysis context so results can be reconstructed later.
+6. **Extensibility**: assay-specific workflows can be added without rewriting the core data layer.
+
+## First launch
+
+R 4.4.x is recommended.
+
+Install the required packages from an R console:
+
+```r
+install.packages(c(
+  "shiny", "shinyjs", "shinydashboard", "DT", "dplyr", "tidyr",
+  "readr", "readxl", "writexl", "shinyauthr", "ggplot2", "viridis",
+  "sodium", "stringr", "purrr", "fs", "glue", "plotly"
+))
 ```
 
-Each source was implemented as its own extractor using a shared interface. This meant that adding another source did not require rewriting the rest of the pipeline.
+Then run:
 
-Transformations included:
-
-* Date parsing
-* Unit normalization
-* Missing-value handling
-* Field mapping
-* Data validation
-* Loading into a central staging database
-
-Python handled orchestration, HTTP requests, and database operations, while R was used for statistical transformations and existing data-wrangling workflows.
-
-The automation reduced manual processing time by approximately 40% across three active clinical studies.
-
-## R&D Lab QC Dashboard
-
-Another part of the work involved replacing a manual Excel-based quality control process with an R Shiny application.
-
-The application allows researchers to upload experimental data and run analysis workflows directly through a web interface.
-
-Supported workflows include:
-
-* Plate layout extraction
-* Bead count normalization
-* Kill rate analysis
-* Cytokine standard curve fitting
-* Data annotation
-* Multi-file merging
-* Data export
-
-The application supports CSV, Excel, and TXT input and can export processed results in Excel, CSV, and TSV formats.
-
-## Authentication & Data Management
-
-Because multiple researchers needed to use the application, the dashboard included user authentication and access controls.
-
-The application used:
-
-* JWT-based authentication
-* Role-based permissions
-* Bcrypt password hashing
-* Per-user data storage
-* Administrator account management
-
-Standard users could access their own saved data while administrators could manage user accounts.
-
-The application was deployed on AWS EC2 and supported 20+ researchers.
-
-## Analysis Workflows
-
-Some of the more interesting automation was in the analysis itself.
-
-For kill rate analysis, the application identifies reference values using MAD-based outlier detection, calculates a qualified average, and then uses the normalized values to calculate kill rates.
-
-For cytokine analysis, the application fits log-log standard curves and back-calculates sample concentrations from fluorescence measurements.
-
-Bead normalization was also automated to account for differences in bead loading between wells.
-
-The goal was not just to move an Excel spreadsheet into a web interface. The analysis itself needed to be reproducible and consistent.
-
-## Testing & Deployment
-
-The internship also involved automated and integration testing as part of the development workflow.
-
-Testing was used to catch issues in data processing and model pipelines before release, and CI/CD work helped reduce release cycle time by approximately 60%.
-
-The R Shiny application was deployed to AWS EC2 with persistent per-user data storage.
-
-## Tech Stack
-# R&D Lab Automation & Data Processing
-
-A collection of software tools built to automate repetitive data processing and analysis workflows in a research environment.
-
-This work was part of my Software & Data Engineering internship at Simcere of America. The main goal was pretty straightforward: take workflows that researchers were doing manually in Excel or across disconnected data sources and turn them into repeatable software pipelines.
-
-The work covered clinical data processing, laboratory quality control, and research data analysis.
-
-## What I Built
-
-The work included several related automation systems:
-
-* Python and R ETL pipelines for clinical data
-* An R Shiny application for laboratory data quality control
-* Automated bioassay analysis and normalization
-* Data validation and transformation workflows
-* Multi-format file processing and export
-* Automated testing for data processing and analysis components
-
-## Clinical Data Pipelines
-
-Clinical data was coming from more than 15 external sources, with different formats and conventions.
-
-The pipeline standardized this process into four stages:
-
-```text
-Extract
-   |
-   v
-Transform
-   |
-   v
-Validate
-   |
-   v
-Load
+```r
+shiny::runApp("Excel_Automation.R")
 ```
 
-Each source was implemented as its own extractor using a shared interface. This meant that adding another source did not require rewriting the rest of the pipeline.
+Or run `run_app.R` from RStudio for a simple browser launch.
 
-Transformations included:
+On first launch, the application creates a local administrator account and prints a generated password in the R console. The password is stored only as a secure hash. For managed deployments, set `RDLAB_ADMIN_PASSWORD` before starting the application.
 
-* Date parsing
-* Unit normalization
-* Missing-value handling
-* Field mapping
-* Data validation
-* Loading into a central staging database
+## Repository structure
 
-Python handled orchestration, HTTP requests, and database operations, while R was used for statistical transformations and existing data-wrangling workflows.
+```text
+Excel_Automation.R        Shiny application
+R/analysis_core.R         Scientific calculations and reusable methods
+tests/testthat/            Automated tests
+user_data/                 Per-user application data, ignored by Git
+BUILD_PLAN.md              Development roadmap
+LICENSE                    MIT license
+```
 
-The automation reduced manual processing time by approximately 40% across three active clinical studies.
+## Scientific validation note
 
-## R&D Lab QC Dashboard
+This project is intended as an R&D productivity and analysis tool. Protocol-specific acceptance criteria, validated methods, regulated reporting requirements, and final scientific decisions must be defined and reviewed by the appropriate laboratory and quality teams. The application does not claim to be GxP validated software.
 
-Another part of the work involved replacing a manual Excel-based quality control process with an R Shiny application.
+## GitHub
 
-The application allows researchers to upload experimental data and run analysis workflows directly through a web interface.
+The repository is released under the MIT License. Do not commit `user_db.rds`, experimental datasets, credentials, or generated user files.
 
-Supported workflows include:
+## Product direction
 
-* Plate layout extraction
-* Bead count normalization
-* Kill rate analysis
-* Cytokine standard curve fitting
-* Data annotation
-* Multi-file merging
-* Data export
+This release organizes the application around the way R&D teams actually work: study setup, data intake, analysis, QC/review, scientific tools, and reporting. Administration is intentionally separated from the scientific workflow so account controls do not compete with experiment controls.
 
-The application supports CSV, Excel, and TXT input and can export processed results in Excel, CSV, and TSV formats.
+For pharmaceutical and biotech use, the roadmap prioritizes assay templates, plate maps and controls, replicate-aware QC, dose-response and calibration models, gene-expression and pathway workflows, batch effects, reproducible reports, and traceable analysis settings. The application is a research tool and is not represented as GxP-validated software.
 
-## Authentication & Data Management
 
-Because multiple researchers needed to use the application, the dashboard included user authentication and access controls.
+## Data harmonization
 
-The application used:
-
-* JWT-based authentication
-* Role-based permissions
-* Bcrypt password hashing
-* Per-user data storage
-* Administrator account management
-
-Standard users could access their own saved data while administrators could manage user accounts.
-
-The application was deployed on AWS EC2 and supported 20+ researchers.
-
-## Analysis Workflows
-
-Some of the more interesting automation was in the analysis itself.
-
-For kill rate analysis, the application identifies reference values using MAD-based outlier detection, calculates a qualified average, and then uses the normalized values to calculate kill rates.
-
-For cytokine analysis, the application fits log-log standard curves and back-calculates sample concentrations from fluorescence measurements.
-
-Bead normalization was also automated to account for differences in bead loading between wells.
-
-The goal was not just to move an Excel spreadsheet into a web interface. The analysis itself needed to be reproducible and consistent.
-
-## Testing & Deployment
-
-The internship also involved automated and integration testing as part of the development workflow.
-
-Testing was used to catch issues in data processing and model pipelines before release, and CI/CD work helped reduce release cycle time by approximately 60%.
-
-The R Shiny application was deployed to AWS EC2 with persistent per-user data storage.
-
-## Tech Stack
-
-* Python
-* R
-* R Shiny
-* pandas
-* dplyr
-* tidyr
-* SQLAlchemy
-* readr
-* readxl
-* AWS EC2
-* JWT authentication
-* pytest
-* Git / CI/CD
-
-## What I Learned
-
-The biggest lesson from this work was that research software has to handle a lot of messy real-world data.
-
-Different teams and data sources rarely produce perfectly consistent inputs, so the software needs to be flexible without becoming unpredictable.
-
-I also learned that automation is not always about building something complicated. Sometimes the most useful improvement is taking a repetitive workflow that people perform every week and making it reliable, repeatable, and much easier to run.
-
-* Python
-* R
-* R Shiny
-* pandas
-* dplyr
-* tidyr
-* SQLAlchemy
-* readr
-* readxl
-* AWS EC2
-* JWT authentication
-* pytest
-* Git / CI/CD
-
-## What I Learned
-
-The biggest lesson from this work was that research software has to handle a lot of messy real-world data.
-
-Different teams and data sources rarely produce perfectly consistent inputs, so the software needs to be flexible without becoming unpredictable.
-
-I also learned that automation is not always about building something complicated. Sometimes the most useful improvement is taking a repetitive workflow that people perform every week and making it reliable, repeatable, and much easier to run.
+Different instruments and teams rarely use identical column names. The platform now includes **Study & Data → Map & Harmonize** so researchers can map labels such as `SampleID`, `Drug_Name`, `Conc_uM`, and `RFU` into a common analysis structure without changing the original upload. See `DATA_IMPORT_GUIDE.md` for recommended formats, unit handling, missing-data guidance, and examples.

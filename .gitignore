@@ -1,0 +1,6 @@
+user_data/
+*.rds
+.Rhistory
+.RData
+.Rproj.user/
+.Renviron

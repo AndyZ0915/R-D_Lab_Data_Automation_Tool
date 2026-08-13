@@ -1,0 +1,31 @@
+Package: rdlabautomation
+Title: R&D Scientific Data Automation and Analysis Platform
+Version: 6.0.0
+Authors@R: person("Andy Zhu", role = c("aut", "cre"))
+Description: Configurable R Shiny tools for laboratory data import, plate processing,
+    scientific quality control, assay analysis, statistical testing, dose-response
+    fitting, scientific calculations, annotations, experiment manifests, data harmonization, unit normalization, and export.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Imports:
+    shiny,
+    shinyjs,
+    shinydashboard,
+    DT,
+    dplyr,
+    tidyr,
+    readr,
+    readxl,
+    writexl,
+    shinyauthr,
+    tools,
+    ggplot2,
+    viridis,
+    sodium,
+    stringr,
+    purrr,
+    fs,
+    glue,
+    plotly
+Suggests:
+    testthat
